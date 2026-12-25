@@ -71,12 +71,13 @@ class RiskEngine:
         # 2. SLA degradation risks
         score += (sla_risk_pct / 100.0) * 0.25
         
-        # 3. Anomaly warnings
-        if anomaly_severity == "CRITICAL":
+        # 3. Anomaly warnings (supports both anomaly detector and AIOps severity labels)
+        severity_upper = (anomaly_severity or "").upper()
+        if severity_upper == "CRITICAL":
             score += 0.25
-        elif anomaly_severity == "MAJOR":
+        elif severity_upper in ("HIGH", "MAJOR"):
             score += 0.15
-        elif anomaly_severity == "MINOR":
+        elif severity_upper in ("MEDIUM", "MINOR"):
             score += 0.05
             
         # 4. Infrastructure failures

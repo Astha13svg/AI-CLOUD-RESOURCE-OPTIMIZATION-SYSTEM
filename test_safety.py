@@ -107,6 +107,22 @@ def test_risk_engine_calculations():
     assert risk == "CRITICAL"
     assert val >= 0.75
 
+    # Test anomaly severity label alignment (HIGH/MEDIUM from anomaly.py + MAJOR/MINOR aliases)
+    base_kwargs = dict(
+        prediction_uncertainty=0.0,
+        sla_risk_pct=0.0,
+        workload_volatility=0.0,
+        infrastructure_health="healthy",
+        model_confidence=1.0,
+        recent_scaling_freq=0
+    )
+    assert RiskEngine.calculate_risk(anomaly_severity="LOW", **base_kwargs)[1] == 0.0
+    assert RiskEngine.calculate_risk(anomaly_severity="MEDIUM", **base_kwargs)[1] == 0.05
+    assert RiskEngine.calculate_risk(anomaly_severity="MINOR", **base_kwargs)[1] == 0.05
+    assert RiskEngine.calculate_risk(anomaly_severity="HIGH", **base_kwargs)[1] == 0.15
+    assert RiskEngine.calculate_risk(anomaly_severity="MAJOR", **base_kwargs)[1] == 0.15
+    assert RiskEngine.calculate_risk(anomaly_severity="CRITICAL", **base_kwargs)[1] == 0.25
+
 def test_policy_engine_validation():
     policies = {
         "min_replicas": 2,
