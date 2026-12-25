@@ -80,9 +80,10 @@ rl_safety = None
 rl_checkpoint_path = resolve_path("rl/models/ppo_autoscaler.pth")
 rl_model_loaded = False
 
-# Thread-safe sliding buffer
+# Thread-safe sliding buffer and asset loader lock
 history_buffer = None
 buffer_lock = threading.Lock()
+assets_lock = threading.Lock()
 
 
 def generate_fallback_history_buffer() -> pd.DataFrame:
@@ -108,103 +109,113 @@ def generate_fallback_history_buffer() -> pd.DataFrame:
     return pd.DataFrame(records)
 
 
-def ensure_assets_loaded():
-    """Thread-safe on-demand loader ensuring ML models, scalers, buffers, and explainers are never None."""
+def ensure_assets_loaded(force: bool = False):
+    """Thread-safe on-demand loader ensuring ML models, scalers, buffers, and explainers are loaded.
+
+    When force=True (used after retrain/rollback), reloads model/scaler/feature/anomaly artifacts
+    and rebuilds the SHAP explainer from the newly loaded model without wiping the live history buffer.
+    """
     global model, scaler, anomaly_detector, anomaly_scaler, anomaly_features, shap_explainer, features_list, history_buffer
     global rl_agent, rl_safety, rl_model_loaded
 
-    # 1. Load capacity model
-    if model is None:
-        m_path = resolve_path("artifacts/cloud_resource_optimization_model.pkl")
-        if os.path.exists(m_path):
-            try:
-                model = joblib.load(m_path)
-            except Exception as e:
-                print(f"Warning: Could not load capacity model: {e}")
+    with assets_lock:
+        # 1. Load capacity model
+        model_reloaded = False
+        if force or model is None:
+            m_path = resolve_path("artifacts/cloud_resource_optimization_model.pkl")
+            if os.path.exists(m_path):
+                try:
+                    loaded_model = joblib.load(m_path)
+                    model = loaded_model
+                    model_reloaded = True
+                except Exception as e:
+                    print(f"Warning: Could not load capacity model: {e}")
 
-    # 2. Load scalers & feature list
-    if scaler is None:
-        s_path = resolve_path("artifacts/scaler.pkl")
-        if os.path.exists(s_path):
-            try:
-                scaler = joblib.load(s_path)
-            except Exception as e:
-                print(f"Warning: Could not load scaler: {e}")
+        # 2. Load scalers & feature list
+        if force or scaler is None:
+            s_path = resolve_path("artifacts/scaler.pkl")
+            if os.path.exists(s_path):
+                try:
+                    loaded_scaler = joblib.load(s_path)
+                    scaler = loaded_scaler
+                except Exception as e:
+                    print(f"Warning: Could not load scaler: {e}")
 
-    if features_list is None:
-        f_path = resolve_path("artifacts/features_list.pkl")
-        if os.path.exists(f_path):
-            try:
-                features_list = joblib.load(f_path)
-            except Exception as e:
-                print(f"Warning: Could not load features list: {e}")
+        if force or features_list is None:
+            f_path = resolve_path("artifacts/features_list.pkl")
+            if os.path.exists(f_path):
+                try:
+                    loaded_features = joblib.load(f_path)
+                    features_list = loaded_features
+                except Exception as e:
+                    print(f"Warning: Could not load features list: {e}")
 
-    # 3. Seed history buffer
-    if history_buffer is None or len(history_buffer) < 6:
-        c_path = resolve_path("data/cleaned_workload.csv")
-        if os.path.exists(c_path):
-            try:
-                df_clean = pd.read_csv(c_path)
-                raw_columns = ["timestamp"] + BASE_FEATURES
-                available_cols = [c for c in raw_columns if c in df_clean.columns]
-                history_buffer = df_clean[available_cols].tail(30).reset_index(drop=True)
-            except Exception as e:
-                print(f"Warning: Could not load cleaned workload csv: {e}")
+        # 3. Seed history buffer (preserve live buffer during forced model reloads)
+        if history_buffer is None or len(history_buffer) < 6:
+            c_path = resolve_path("data/cleaned_workload.csv")
+            if os.path.exists(c_path):
+                try:
+                    df_clean = pd.read_csv(c_path)
+                    raw_columns = ["timestamp"] + BASE_FEATURES
+                    available_cols = [c for c in raw_columns if c in df_clean.columns]
+                    history_buffer = df_clean[available_cols].tail(30).reset_index(drop=True)
+                except Exception as e:
+                    print(f"Warning: Could not load cleaned workload csv: {e}")
+                    history_buffer = generate_fallback_history_buffer()
+            else:
                 history_buffer = generate_fallback_history_buffer()
-        else:
-            history_buffer = generate_fallback_history_buffer()
 
-    # 4. Load anomaly models
-    if anomaly_detector is None:
-        anomaly_model_path = resolve_path("artifacts/anomaly_detector.pkl")
-        if os.path.exists(anomaly_model_path):
+        # 4. Load anomaly models
+        if force or anomaly_detector is None:
+            anomaly_model_path = resolve_path("artifacts/anomaly_detector.pkl")
+            if os.path.exists(anomaly_model_path):
+                try:
+                    anomaly_detector = joblib.load(anomaly_model_path)
+                except Exception:
+                    pass
+
+        if force or anomaly_scaler is None:
+            anomaly_scaler_path = resolve_path("artifacts/anomaly_scaler.pkl")
+            if os.path.exists(anomaly_scaler_path):
+                try:
+                    anomaly_scaler = joblib.load(anomaly_scaler_path)
+                except Exception:
+                    pass
+
+        if force or anomaly_features is None:
+            anomaly_features_path = resolve_path("artifacts/anomaly_features_list.pkl")
+            if os.path.exists(anomaly_features_path):
+                try:
+                    anomaly_features = joblib.load(anomaly_features_path)
+                except Exception:
+                    pass
+
+        # 5. Load/rebuild SHAP Explainer
+        if (force or model_reloaded or shap_explainer is None) and model is not None:
             try:
-                anomaly_detector = joblib.load(anomaly_model_path)
-            except Exception:
-                pass
-
-    if anomaly_scaler is None:
-        anomaly_scaler_path = resolve_path("artifacts/anomaly_scaler.pkl")
-        if os.path.exists(anomaly_scaler_path):
-            try:
-                anomaly_scaler = joblib.load(anomaly_scaler_path)
-            except Exception:
-                pass
-
-    if anomaly_features is None:
-        anomaly_features_path = resolve_path("artifacts/anomaly_features_list.pkl")
-        if os.path.exists(anomaly_features_path):
-            try:
-                anomaly_features = joblib.load(anomaly_features_path)
-            except Exception:
-                pass
-
-    # 5. Load SHAP Explainer
-    if shap_explainer is None and model is not None:
-        try:
-            shap_explainer = shap.TreeExplainer(model)
-        except Exception as e:
-            print(f"Warning: Could not initialize SHAP Explainer: {e}")
-
-    # 6. Initialize RL Agent and Safety Validator
-    if rl_agent is None:
-        rl_agent = PPOAgent(state_dim=15, action_dim=5)
-        rl_safety = SafetyValidator()
-        r_path = resolve_path("rl/models/ppo_autoscaler.pth")
-        if os.path.exists(r_path):
-            try:
-                rl_agent.load(r_path)
-                rl_model_loaded = True
+                shap_explainer = shap.TreeExplainer(model)
             except Exception as e:
-                print(f"Error loading PPO checkpoint: {e}")
+                print(f"Warning: Could not initialize SHAP Explainer: {e}")
+
+        # 6. Initialize RL Agent and Safety Validator
+        if rl_agent is None:
+            rl_agent = PPOAgent(state_dim=15, action_dim=5)
+            rl_safety = SafetyValidator()
+            r_path = resolve_path("rl/models/ppo_autoscaler.pth")
+            if os.path.exists(r_path):
+                try:
+                    rl_agent.load(r_path)
+                    rl_model_loaded = True
+                except Exception as e:
+                    print(f"Error loading PPO checkpoint: {e}")
+                    rl_model_loaded = False
+            else:
                 rl_model_loaded = False
-        else:
-            rl_model_loaded = False
 
 
 @app.on_event("startup")
-def load_assets():
-    ensure_assets_loaded()
+def load_assets(force: bool = False):
+    ensure_assets_loaded(force=force)
 
 
 class PredictRawInput(BaseModel):
@@ -609,7 +620,7 @@ def model_retrain(payload: RetrainRequest):
         res = trigger_retraining_pipeline(force=payload.force, authorized=payload.authorized)
         if res.get("success") and res.get("promoted"):
             # Dynamically reload active assets in memory
-            load_assets()
+            load_assets(force=True)
             print("Retraining completed and Challenger promoted! Assets reloaded in memory.")
         return res
     except Exception as e:
@@ -621,7 +632,7 @@ def model_rollback():
     try:
         res = rollback_to_previous_stable()
         if res.get("success"):
-            load_assets()
+            load_assets(force=True)
             print("Rollback completed! Previous assets reloaded in memory.")
         return res
     except Exception as e:
