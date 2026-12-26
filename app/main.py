@@ -319,8 +319,10 @@ def predict_forecasts(payload: TelemetryPayload):
         ml_payload = {**input_dict, "current_servers": payload.current_servers}
         res = requests.post(f"{ML_SERVICE_URL}/predict_raw", json=ml_payload, timeout=15)
         if res.status_code != 200:
-            raise HTTPException(status_code=502, detail="ML Service error.")
+            raise HTTPException(status_code=res.status_code, detail="ML Service error.")
         return ForecastOutput(forecasts=res.json()["forecasts"])
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Forecasting proxy failed: {str(e)}")
 
@@ -376,7 +378,7 @@ def evaluate_anomaly(payload: TelemetryPayload):
         ml_payload = {**input_dict, "current_servers": payload.current_servers}
         res = requests.post(f"{ML_SERVICE_URL}/predict_raw", json=ml_payload, timeout=15)
         if res.status_code != 200:
-            raise HTTPException(status_code=502, detail="ML Service anomaly check failed.")
+            raise HTTPException(status_code=res.status_code, detail="ML Service anomaly check failed.")
         data = res.json()
         return AnomalyOutput(
             is_anomaly=data["is_anomaly"],
@@ -386,6 +388,8 @@ def evaluate_anomaly(payload: TelemetryPayload):
             recommendation=data["recommendation"],
             reason=data["recommendation"]
         )
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -431,8 +435,10 @@ def rl_predict_action(payload: RLPredictRequest):
         # 1. Forward raw observation request to ML Service
         ml_res = requests.post(f"{ML_SERVICE_URL}/rl/predict_raw", json=payload.dict(), timeout=5)
         if ml_res.status_code != 200:
-            raise HTTPException(status_code=502, detail=f"ML Service RL error: {ml_res.text}")
+            raise HTTPException(status_code=ml_res.status_code, detail=f"ML Service RL error: {ml_res.text}")
         rl_data = ml_res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to communicate with ML Model Service for RL prediction: {e}")
         raise HTTPException(status_code=502, detail=f"ML Model service unreachable: {str(e)}")
@@ -493,8 +499,10 @@ def rl_evaluate(payload: RLEvaluateRequest):
     try:
         ml_res = requests.post(f"{ML_SERVICE_URL}/rl/evaluate_raw", json=payload.dict(), timeout=600)  # Long timeout for training loops
         if ml_res.status_code != 200:
-            raise HTTPException(status_code=502, detail=f"ML Service RL evaluate error: {ml_res.text}")
+            raise HTTPException(status_code=ml_res.status_code, detail=f"ML Service RL evaluate error: {ml_res.text}")
         return RLEvaluateResponse(**ml_res.json())
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to run RL evaluation benchmark: {e}")
         raise HTTPException(status_code=502, detail=f"ML Model service unreachable/failed: {str(e)}")
@@ -539,8 +547,10 @@ def run_simulation_scenario(payload: SimulationScenarioRequest):
     try:
         ml_res = requests.post(f"{ML_SERVICE_URL}/simulation/scenario_raw", json=payload.dict(), timeout=10)
         if ml_res.status_code != 200:
-            raise HTTPException(status_code=502, detail=f"ML Service simulation scenario error: {ml_res.text}")
+            raise HTTPException(status_code=ml_res.status_code, detail=f"ML Service simulation scenario error: {ml_res.text}")
         return SimulationScenarioResponse(**ml_res.json())
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to execute Digital Twin scenario run: {e}")
         raise HTTPException(status_code=502, detail=f"ML Model service unreachable/failed: {str(e)}")
@@ -554,8 +564,10 @@ def evaluate_simulation_policies(payload: SimulationCompareRequest):
     try:
         ml_res = requests.post(f"{ML_SERVICE_URL}/simulation/evaluate_raw", json=payload.dict(), timeout=30)
         if ml_res.status_code != 200:
-            raise HTTPException(status_code=502, detail=f"ML Service simulation compare error: {ml_res.text}")
+            raise HTTPException(status_code=ml_res.status_code, detail=f"ML Service simulation compare error: {ml_res.text}")
         return SimulationCompareResponse(**ml_res.json())
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to execute Digital Twin policy evaluation: {e}")
         raise HTTPException(status_code=502, detail=f"ML Model service unreachable/failed: {str(e)}")
@@ -574,8 +586,10 @@ def optimizer_optimize(payload: MultiObjectiveOptimizeRequest):
     try:
         ml_res = requests.post(f"{ML_SERVICE_URL}/optimizer/multi_objective_raw", json=payload.dict(), timeout=15)
         if ml_res.status_code != 200:
-            raise HTTPException(status_code=502, detail=f"ML Service multi-objective optimization error: {ml_res.text}")
+            raise HTTPException(status_code=ml_res.status_code, detail=f"ML Service multi-objective optimization error: {ml_res.text}")
         return MultiObjectiveOptimizeResponse(**ml_res.json())
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to execute multi-objective optimization sizing: {e}")
         raise HTTPException(status_code=502, detail=f"ML Model service unreachable/failed: {str(e)}")
@@ -702,6 +716,8 @@ def gateway_model_status():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -713,6 +729,8 @@ def gateway_model_metrics():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -724,6 +742,8 @@ def gateway_model_drift():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -739,6 +759,8 @@ def gateway_model_retrain(payload: GatewayRetrainRequest):
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -750,6 +772,8 @@ def gateway_model_rollback():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -766,6 +790,8 @@ def gateway_aiops_graph():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -777,6 +803,8 @@ def gateway_aiops_incidents():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -791,6 +819,8 @@ def gateway_aiops_fault_inject(payload: GatewayFaultInjectRequest):
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -805,6 +835,8 @@ def gateway_aiops_resolve(payload: GatewayResolveIncidentRequest):
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -816,6 +848,8 @@ def gateway_aiops_experiments():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -841,6 +875,8 @@ def gateway_decision_layer(payload: GatewayDecisionRequest):
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -852,6 +888,8 @@ def gateway_decision_explanation(payload: GatewayDecisionRequest):
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -867,6 +905,8 @@ def gateway_what_if_simulation(payload: GatewayWhatIfRequest):
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -878,6 +918,8 @@ def gateway_risk_status():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -889,6 +931,8 @@ def gateway_safety_policies():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -909,6 +953,8 @@ def gateway_update_safety_policies(payload: GatewayUpdatePoliciesRequest):
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -920,6 +966,8 @@ def gateway_audit_trail():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable: {str(e)}")
 
@@ -931,6 +979,8 @@ def gateway_emergency_stop():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -942,6 +992,8 @@ def gateway_emergency_start():
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
@@ -956,6 +1008,8 @@ def gateway_set_operating_mode(payload: GatewaySetModeRequest):
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail=res.text)
         return res.json()
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ML Service unreachable/failed: {str(e)}")
 
