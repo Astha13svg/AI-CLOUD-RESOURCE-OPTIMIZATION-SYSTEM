@@ -104,7 +104,9 @@ def generate_fallback_history_buffer() -> pd.DataFrame:
             "active_users": int(450 + 50 * np.sin(i / 4.0)),
             "request_rate": 80.0 + 15.0 * np.sin(i / 4.0),
             "response_time": 210.0 + 20.0 * np.cos(i / 6.0),
-            "error_rate": 0.05
+            "error_rate": 0.05,
+            "current_servers": 4,
+            "server_cost": 0.12
         })
     return pd.DataFrame(records)
 
