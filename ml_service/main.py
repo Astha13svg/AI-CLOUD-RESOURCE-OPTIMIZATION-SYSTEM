@@ -392,6 +392,7 @@ class RLEvaluateRawRequest(BaseModel):
 def rl_predict_raw(payload: RLPredictRawInput):
     global rl_agent, rl_model_loaded
     
+    ensure_assets_loaded()
     if rl_agent is None:
         raise HTTPException(status_code=503, detail="RL agent not initialized.")
         
@@ -444,6 +445,7 @@ def rl_predict_raw(payload: RLPredictRawInput):
 def rl_evaluate_raw(payload: RLEvaluateRawRequest):
     global rl_agent, rl_model_loaded
     
+    ensure_assets_loaded()
     try:
         # 1. Train agent in simulation if episodes > 0
         if payload.episodes > 0:
@@ -471,6 +473,7 @@ def rl_evaluate_raw(payload: RLEvaluateRawRequest):
 @app.get("/rl/status_raw")
 def rl_status_raw():
     global rl_model_loaded, rl_checkpoint_path
+    ensure_assets_loaded()
     checkpoint_exists = os.path.exists(rl_checkpoint_path)
     return {
         "model_loaded": rl_model_loaded,
@@ -504,6 +507,7 @@ class SimulationCompareRawRequest(BaseModel):
 @app.post("/simulation/scenario_raw")
 def simulation_scenario_raw(payload: SimulationScenarioRawRequest):
     global rl_agent, rl_model_loaded
+    ensure_assets_loaded()
     try:
         analyzer = WhatIfAnalyzer()
         res = analyzer.run_custom_scenario(
@@ -523,6 +527,7 @@ def simulation_scenario_raw(payload: SimulationScenarioRawRequest):
 @app.post("/simulation/evaluate_raw")
 def simulation_evaluate_raw(payload: SimulationCompareRawRequest):
     global rl_agent, rl_model_loaded
+    ensure_assets_loaded()
     try:
         suite = ExperimentSuite()
         results = suite.run_policy_comparison(
