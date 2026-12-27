@@ -730,7 +730,8 @@ def get_decision_explanation(payload: DecisionRequest):
             current_latency=payload.current_latency,
             model_confidence=payload.model_confidence,
             anomaly_severity=payload.anomaly_severity,
-            operator=payload.operator
+            operator=payload.operator,
+            record_audit=False
         )
         return {
             "human_explanation": res["decision"]["reason"],

@@ -167,7 +167,8 @@ class SafetyControlLayer:
         current_latency: float,
         model_confidence: float = 0.92,
         anomaly_severity: str = "NONE",
-        operator: str = "SYSTEM_AI"
+        operator: str = "SYSTEM_AI",
+        record_audit: bool = True
     ) -> dict:
         global EMERGENCY_STOP, OPERATING_MODE, LAST_SCALING_TIMESTAMP
         
@@ -248,7 +249,8 @@ class SafetyControlLayer:
                 execution_status = "PENDING_OPERATOR_APPROVAL"
             elif OPERATING_MODE == "AUTONOMOUS":
                 execution_status = "EXECUTED_SUCCESS"
-                LAST_SCALING_TIMESTAMP = time.time()
+                if record_audit:
+                    LAST_SCALING_TIMESTAMP = time.time()
         else:
             execution_status = "BLOCKED_BY_POLICY"
             
@@ -274,7 +276,8 @@ class SafetyControlLayer:
             "execution_result": execution_status
         }
         
-        self.save_audit_log(audit_entry)
+        if record_audit:
+            self.save_audit_log(audit_entry)
         
         return {
             "decision": audit_entry,

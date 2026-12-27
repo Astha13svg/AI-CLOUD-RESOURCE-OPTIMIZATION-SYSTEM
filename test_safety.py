@@ -179,6 +179,26 @@ def test_safety_orchestrator():
     assert res["decision"]["prediction"]["recommended_servers"] == 6
     assert "Scale from 4 to 6 replicas" in res["decision"]["reason"]
 
+    # Read-only explanation mode (record_audit=False) must not mutate audit_logs or LAST_SCALING_TIMESTAMP
+    import src.safety_layer as safety_layer
+    prev_len = len(control.audit_logs)
+    prev_ts = safety_layer.LAST_SCALING_TIMESTAMP
+    prev_mode = safety_layer.OPERATING_MODE
+    try:
+        safety_layer.OPERATING_MODE = "AUTONOMOUS"
+        explain_res = control.process_decision(
+            current_replicas=4,
+            predicted_traffic=300.0,
+            current_cpu=75.0,
+            current_latency=120.0,
+            record_audit=False
+        )
+        assert "decision" in explain_res
+        assert len(control.audit_logs) == prev_len
+        assert safety_layer.LAST_SCALING_TIMESTAMP == prev_ts
+    finally:
+        safety_layer.OPERATING_MODE = prev_mode
+
 def test_what_if_scenarios():
     control = SafetyControlLayer()
     res = control.generate_what_if(traffic_increase_pct=50.0, current_replicas=4)
