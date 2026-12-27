@@ -67,7 +67,7 @@ def test_predict_endpoint_success(client):
     assert data["current_servers"] == 5
     assert data["action"] in ["SCALE_UP", "SCALE_DOWN", "NO_ACTION"]
 
-def test_forecast_endpoint_success(client):
+def test_forecast_endpoint_success(client, mock_requests_post):
     payload = {
         "cpu_usage": 70.0,
         "memory_usage": 65.0,
@@ -80,6 +80,7 @@ def test_forecast_endpoint_success(client):
     data = response.json()
     assert "forecasts" in data
     assert "15min" in data["forecasts"]
+    assert mock_requests_post.call_args[0][0].endswith("/forecast_raw")
 
 def test_autoscale_endpoint_success(client):
     payload = {
@@ -96,7 +97,7 @@ def test_autoscale_endpoint_success(client):
     assert data["action"] in ["SCALE_UP", "SCALE_DOWN", "NO_ACTION"]
     assert "reason" in data
 
-def test_anomaly_endpoint_success(client):
+def test_anomaly_endpoint_success(client, mock_requests_post):
     payload = {
         "cpu_usage": 95.0,
         "memory_usage": 88.0,
@@ -109,6 +110,7 @@ def test_anomaly_endpoint_success(client):
     assert "is_anomaly" in data
     assert "severity" in data
     assert "affected_metrics" in data
+    assert mock_requests_post.call_args[0][0].endswith("/anomaly_raw")
 
 def test_optimize_endpoint_success(client):
     payload = {

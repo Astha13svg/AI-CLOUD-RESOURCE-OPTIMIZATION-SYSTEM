@@ -243,6 +243,38 @@ def health():
     ensure_assets_loaded()
     return {"status": "healthy", "assets_loaded": model is not None and scaler is not None}
 
+def _prepare_telemetry_record(payload: PredictRawInput):
+    """Normalizes incoming telemetry payload and stamps it with the current timestamp."""
+    input_dict = payload.dict()
+    if input_dict.get("network_traffic") is None:
+        input_dict["network_traffic"] = input_dict["network_in"] + input_dict["network_out"]
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    input_dict["timestamp"] = now_str
+    return input_dict, now_str, pd.DataFrame([input_dict])
+
+
+def _build_anomaly_record(new_row_df: pd.DataFrame, now_str: str) -> pd.DataFrame:
+    """Adds cyclical temporal features expected by the anomaly detector."""
+    row = new_row_df.copy()
+    latest_ts = pd.to_datetime(now_str)
+    row["hour"] = latest_ts.hour
+    row["day_of_week"] = latest_ts.dayofweek
+    row["sin_hour"] = np.sin(2 * np.pi * latest_ts.hour / 24.0)
+    row["cos_hour"] = np.cos(2 * np.pi * latest_ts.hour / 24.0)
+    row["sin_day_of_week"] = np.sin(2 * np.pi * latest_ts.dayofweek / 7.0)
+    row["cos_day_of_week"] = np.cos(2 * np.pi * latest_ts.dayofweek / 7.0)
+    return row
+
+
+def _get_history_snapshot() -> pd.DataFrame:
+    """Returns a thread-safe copy of history_buffer without mutating shared state."""
+    global history_buffer
+    with buffer_lock:
+        if history_buffer is None or len(history_buffer) == 0:
+            return generate_fallback_history_buffer()
+        return history_buffer.copy()
+
+
 @app.post("/predict_raw")
 def predict_raw(payload: PredictRawInput):
     global model, scaler, history_buffer, anomaly_detector, anomaly_scaler, anomaly_features, shap_explainer, features_list
@@ -251,16 +283,9 @@ def predict_raw(payload: PredictRawInput):
     # Auto-load or recover assets on-demand
     ensure_assets_loaded()
     
-    input_dict = payload.dict()
-    if input_dict.get("network_traffic") is None:
-        input_dict["network_traffic"] = input_dict["network_in"] + input_dict["network_out"]
-        
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    input_dict["timestamp"] = now_str
+    input_dict, now_str, new_row_df = _prepare_telemetry_record(payload)
     
     try:
-        new_row_df = pd.DataFrame([input_dict])
-        
         # 1. Update history and calculate workloads forecast
         with buffer_lock:
             if history_buffer is None or len(history_buffer) == 0:
@@ -274,6 +299,7 @@ def predict_raw(payload: PredictRawInput):
             # Update cache
             raw_cols = ["timestamp"] + BASE_FEATURES
             history_buffer = context_df[raw_cols].tail(30).reset_index(drop=True)
+            history_snapshot = history_buffer.copy()
             
         # 2. Predictive Server Sizing
         proj_15 = input_dict.copy()
@@ -315,16 +341,8 @@ def predict_raw(payload: PredictRawInput):
             scaled_projected_input = None
         
         # 3. Anomaly check
-        new_row_with_time = new_row_df.copy()
-        latest_ts = pd.to_datetime(now_str)
-        new_row_with_time["hour"] = latest_ts.hour
-        new_row_with_time["day_of_week"] = latest_ts.dayofweek
-        new_row_with_time["sin_hour"] = np.sin(2 * np.pi * latest_ts.hour / 24.0)
-        new_row_with_time["cos_hour"] = np.cos(2 * np.pi * latest_ts.hour / 24.0)
-        new_row_with_time["sin_day_of_week"] = np.sin(2 * np.pi * latest_ts.dayofweek / 7.0)
-        new_row_with_time["cos_day_of_week"] = np.cos(2 * np.pi * latest_ts.dayofweek / 7.0)
-        
-        anomaly_res = detect_anomaly_record(new_row_with_time, history_buffer)
+        new_row_with_time = _build_anomaly_record(new_row_df, now_str)
+        anomaly_res = detect_anomaly_record(new_row_with_time, history_snapshot)
         
         # 4. SHAP Local explanations
         if shap_explainer is not None and scaled_projected_input is not None and features_list is not None:
@@ -359,6 +377,33 @@ def predict_raw(payload: PredictRawInput):
             "shap_contributions": xai_res["category_contributions"],
             "forecasts": forecasts
         }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/forecast_raw")
+def forecast_raw(payload: PredictRawInput):
+    """Read-only workload forecasting endpoint; does not mutate history_buffer or log predictions."""
+    ensure_assets_loaded()
+    _, _, new_row_df = _prepare_telemetry_record(payload)
+    try:
+        snapshot = _get_history_snapshot()
+        context_df = pd.concat([snapshot, new_row_df], ignore_index=True).tail(30).reset_index(drop=True)
+        forecasts = forecast_next_workloads(context_df)
+        return {"forecasts": forecasts}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/anomaly_raw")
+def anomaly_raw(payload: PredictRawInput):
+    """Read-only anomaly detection endpoint; does not mutate history_buffer or log predictions."""
+    ensure_assets_loaded()
+    _, now_str, new_row_df = _prepare_telemetry_record(payload)
+    try:
+        snapshot = _get_history_snapshot()
+        new_row_with_time = _build_anomaly_record(new_row_df, now_str)
+        return detect_anomaly_record(new_row_with_time, snapshot)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

@@ -317,7 +317,7 @@ def predict_forecasts(payload: TelemetryPayload):
     try:
         # Wrap PredictRequest mapping
         ml_payload = {**input_dict, "current_servers": payload.current_servers}
-        res = requests.post(f"{ML_SERVICE_URL}/predict_raw", json=ml_payload, timeout=15)
+        res = requests.post(f"{ML_SERVICE_URL}/forecast_raw", json=ml_payload, timeout=15)
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail="ML Service error.")
         return ForecastOutput(forecasts=res.json()["forecasts"])
@@ -376,7 +376,7 @@ def evaluate_anomaly(payload: TelemetryPayload):
         
     try:
         ml_payload = {**input_dict, "current_servers": payload.current_servers}
-        res = requests.post(f"{ML_SERVICE_URL}/predict_raw", json=ml_payload, timeout=15)
+        res = requests.post(f"{ML_SERVICE_URL}/anomaly_raw", json=ml_payload, timeout=15)
         if res.status_code != 200:
             raise HTTPException(status_code=res.status_code, detail="ML Service anomaly check failed.")
         data = res.json()
@@ -386,7 +386,7 @@ def evaluate_anomaly(payload: TelemetryPayload):
             severity=data["severity"],
             affected_metrics=data["affected_metrics"],
             recommendation=data["recommendation"],
-            reason=data["recommendation"]
+            reason=data.get("reason", data["recommendation"])
         )
     except HTTPException:
         raise
