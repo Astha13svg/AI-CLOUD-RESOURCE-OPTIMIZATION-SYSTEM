@@ -4,9 +4,10 @@ import time
 import requests
 from typing import Dict, Any, Optional
 from app.utils.logging import logger
+from src.path_utils import resolve_path
 
 # Cache file path
-CACHE_FILE = os.path.join("data", "cached_rates.json")
+CACHE_FILE = resolve_path("data/cached_rates.json")
 CACHE_DURATION_SECS = 3600  # 1 hour config
 
 # Default fallback rates (USD as base)

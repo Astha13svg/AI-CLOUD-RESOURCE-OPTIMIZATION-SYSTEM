@@ -5,10 +5,12 @@ import joblib
 from sklearn.preprocessing import StandardScaler
 from src.validation import validate_dataset, DatasetValidationError
 from src.features import apply_feature_engineering_pipeline
+from src.path_utils import resolve_path
 
 # Paths for storing pipeline output and artifacts
-CLEANED_DATA_PATH = "data/cleaned_workload.csv"
-SCALER_PATH = "artifacts/scaler.pkl"
+CLEANED_DATA_PATH = resolve_path("data/cleaned_workload.csv")
+SCALER_PATH = resolve_path("artifacts/scaler.pkl")
+FEATURES_LIST_PATH = resolve_path("artifacts/features_list.pkl")
 
 # Base input columns
 BASE_FEATURES = [
@@ -65,8 +67,9 @@ def run_preprocessing_pipeline(raw_csv_path: str, output_csv_path: str = CLEANED
     model_features = [col for col in df_engineered.columns if col not in exclude_cols]
     
     # Save the feature list to disk so the API knows the exact column order
-    joblib.dump(model_features, "artifacts/features_list.pkl")
-    print(f"-> Saved model features list (Total {len(model_features)} features) to artifacts/features_list.pkl")
+    os.makedirs(os.path.dirname(FEATURES_LIST_PATH), exist_ok=True)
+    joblib.dump(model_features, FEATURES_LIST_PATH)
+    print(f"-> Saved model features list (Total {len(model_features)} features) to {FEATURES_LIST_PATH}")
     
     # 7. Fit and Save Scaler
     print("-> Standardizing/Scaling all engineered features...")
@@ -101,11 +104,10 @@ def preprocess_single_record(history_df: pd.DataFrame, scaler: StandardScaler = 
     df_engineered = apply_feature_engineering_pipeline(df, is_training=False)
     
     # 3. Load feature names order
-    features_list_path = "artifacts/features_list.pkl"
-    if os.path.exists(features_list_path):
-        model_features = joblib.load(features_list_path)
+    if os.path.exists(FEATURES_LIST_PATH):
+        model_features = joblib.load(FEATURES_LIST_PATH)
     else:
-        raise FileNotFoundError(f"Feature list file not found at: {features_list_path}")
+        raise FileNotFoundError(f"Feature list file not found at: {FEATURES_LIST_PATH}")
         
     # 4. Extract the latest record (which now contains complete lag/rolling values computed from history)
     latest_record = df_engineered.iloc[[-1]][model_features]
@@ -123,4 +125,4 @@ def preprocess_single_record(history_df: pd.DataFrame, scaler: StandardScaler = 
 if __name__ == "__main__":
     from src.generator import generate_synthetic_workload
     generate_synthetic_workload()
-    run_preprocessing_pipeline("data/synthetic_workload.csv")
+    run_preprocessing_pipeline(resolve_path("data/synthetic_workload.csv"))

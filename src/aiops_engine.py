@@ -59,7 +59,7 @@ class AIOpsEngine:
 
     def load_incidents(self):
         """Loads historical incidents log from disk."""
-        os.makedirs("data", exist_ok=True)
+        os.makedirs(os.path.dirname(AIOPS_INCIDENTS_LOG), exist_ok=True)
         if os.path.exists(AIOPS_INCIDENTS_LOG):
             try:
                 with open(AIOPS_INCIDENTS_LOG, "r") as f:
@@ -71,6 +71,7 @@ class AIOpsEngine:
 
     def save_incidents(self):
         """Saves current incidents log to disk."""
+        os.makedirs(os.path.dirname(AIOPS_INCIDENTS_LOG), exist_ok=True)
         with open(AIOPS_INCIDENTS_LOG, "w") as f:
             json.dump(self.active_incidents, f, indent=2)
 

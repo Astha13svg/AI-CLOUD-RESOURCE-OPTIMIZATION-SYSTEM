@@ -28,7 +28,7 @@ LAST_SCALING_TIMESTAMP = 0.0
 
 def load_policies() -> dict:
     """Loads safety policy thresholds from file or returns defaults."""
-    os.makedirs("data", exist_ok=True)
+    os.makedirs(os.path.dirname(POLICIES_PATH), exist_ok=True)
     if os.path.exists(POLICIES_PATH):
         try:
             with open(POLICIES_PATH, "r") as f:
@@ -43,6 +43,7 @@ def load_policies() -> dict:
 
 def save_policies(policies: dict):
     """Saves policy configurations back to disk."""
+    os.makedirs(os.path.dirname(POLICIES_PATH), exist_ok=True)
     with open(POLICIES_PATH, "w") as f:
         json.dump(policies, f, indent=2)
 
@@ -156,6 +157,7 @@ class SafetyControlLayer:
     def save_audit_log(self, entry: dict):
         self.audit_logs.insert(0, entry)
         self.audit_logs = self.audit_logs[:50]  # Cap history size
+        os.makedirs(os.path.dirname(AUDIT_LOG_PATH), exist_ok=True)
         with open(AUDIT_LOG_PATH, "w") as f:
             json.dump(self.audit_logs, f, indent=2)
 

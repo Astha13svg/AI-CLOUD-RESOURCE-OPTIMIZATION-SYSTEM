@@ -76,11 +76,11 @@ def train_and_compare_anomaly_detectors():
     print("Selected Isolation Forest as the primary anomaly detector.")
     
     # Save assets
-    os.makedirs("artifacts", exist_ok=True)
+    os.makedirs(os.path.dirname(ANOMALY_MODEL_PATH), exist_ok=True)
     joblib.dump(iforest, ANOMALY_MODEL_PATH)
     joblib.dump(scaler, ANOMALY_SCALER_PATH)
-    joblib.dump(ANOMALY_FEATURES, "artifacts/anomaly_features_list.pkl")
-    print(f"Anomaly detector assets serialized to artifacts/")
+    joblib.dump(ANOMALY_FEATURES, ANOMALY_FEATURES_PATH)
+    print(f"Anomaly detector assets serialized to {os.path.dirname(ANOMALY_MODEL_PATH)}")
     
     return iforest
 
