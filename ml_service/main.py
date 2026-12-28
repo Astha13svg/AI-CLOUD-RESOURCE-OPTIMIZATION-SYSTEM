@@ -153,19 +153,20 @@ def ensure_assets_loaded(force: bool = False):
                     print(f"Warning: Could not load features list: {e}")
 
         # 3. Seed history buffer (preserve live buffer during forced model reloads)
-        if history_buffer is None or len(history_buffer) < 6:
-            c_path = resolve_path("data/cleaned_workload.csv")
-            if os.path.exists(c_path):
-                try:
-                    df_clean = pd.read_csv(c_path)
-                    raw_columns = ["timestamp"] + BASE_FEATURES
-                    available_cols = [c for c in raw_columns if c in df_clean.columns]
-                    history_buffer = df_clean[available_cols].tail(30).reset_index(drop=True)
-                except Exception as e:
-                    print(f"Warning: Could not load cleaned workload csv: {e}")
+        with buffer_lock:
+            if history_buffer is None or len(history_buffer) < 6:
+                c_path = resolve_path("data/cleaned_workload.csv")
+                if os.path.exists(c_path):
+                    try:
+                        df_clean = pd.read_csv(c_path)
+                        raw_columns = ["timestamp"] + BASE_FEATURES
+                        available_cols = [c for c in raw_columns if c in df_clean.columns]
+                        history_buffer = df_clean[available_cols].tail(30).reset_index(drop=True)
+                    except Exception as e:
+                        print(f"Warning: Could not load cleaned workload csv: {e}")
+                        history_buffer = generate_fallback_history_buffer()
+                else:
                     history_buffer = generate_fallback_history_buffer()
-            else:
-                history_buffer = generate_fallback_history_buffer()
 
         # 4. Load anomaly models
         if force or anomaly_detector is None:

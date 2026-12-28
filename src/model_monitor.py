@@ -4,6 +4,7 @@ import os
 import json
 import time
 import shutil
+import threading
 import joblib
 import pandas as pd
 import numpy as np
@@ -36,6 +37,11 @@ DRIFT_FEATURES = [
     "cpu_usage", "memory_usage", "network_traffic",
     "active_users", "request_rate", "response_time", "error_rate"
 ]
+
+# Thread-safe prediction log lock and resolution throttle
+_log_lock = threading.Lock()
+_last_resolve_time = 0.0
+_RESOLVE_INTERVAL_SECS = 60.0
 
 def init_registry_and_dirs():
     """Initializes all registry paths, model version folders, and history CSV log files."""
@@ -74,38 +80,16 @@ def init_registry_and_dirs():
 
 def log_prediction_and_resolve_actuals(inputs: dict, predicted_servers: float, latency_ms: float):
     """
-    Logs prediction details. Automatically resolves and updates past predictions 
-    with actual replicas observed in the current tick.
+    Logs prediction details in O(1) append mode under a thread lock.
+    Periodically resolves past predictions (vectorized) with actual replicas
+    observed in the current tick, rewriting the CSV only when needed.
     """
-    init_registry_and_dirs()
+    global _last_resolve_time
     now = datetime.now()
     now_str = now.isoformat()
-    
-    # 1. Update past prediction actuals where timestamp is ~15 min ago
-    # We assume current_servers in inputs represents actual servers right now.
+    now_ts = time.monotonic()
     current_actual = float(inputs.get("current_servers", 3))
-    
-    try:
-        df = pd.read_csv(PREDS_LOG_PATH)
-        if len(df) > 0:
-            # Look for predictions created 10-20 mins ago that don't have actuals
-            # Filter and apply actuals
-            time_now = datetime.now()
-            unresolved = df[df["actual_servers"].isna()]
-            for idx, row in unresolved.iterrows():
-                pred_time = datetime.fromisoformat(row["predicted_at"])
-                # If elapsed time is between 10 and 25 minutes, match it
-                if timedelta(minutes=10) <= (time_now - pred_time) <= timedelta(minutes=25):
-                    df.at[idx, "actual_servers"] = current_actual
-                    
-            # Cap CSV size to avoid unbound growth
-            if len(df) > 5000:
-                df = df.tail(3000)
-            df.to_csv(PREDS_LOG_PATH, index=False)
-    except Exception as e:
-        print(f"Error updating predictions actuals: {e}")
-        
-    # 2. Log current prediction
+
     new_log = {
         "timestamp": inputs.get("timestamp", now_str),
         "predicted_at": now_str,
@@ -120,11 +104,40 @@ def log_prediction_and_resolve_actuals(inputs: dict, predicted_servers: float, l
         "actual_servers": np.nan,  # Resolved later
         "latency_ms": float(latency_ms)
     }
-    
-    try:
-        pd.DataFrame([new_log]).to_csv(PREDS_LOG_PATH, mode='a', header=False, index=False)
-    except Exception as e:
-        print(f"Error appending prediction log: {e}")
+
+    with _log_lock:
+        init_registry_and_dirs()
+
+        # 1. Periodically resolve past predictions (vectorized, avoids O(n) rewrite per request)
+        if (now_ts - _last_resolve_time) >= _RESOLVE_INTERVAL_SECS:
+            _last_resolve_time = now_ts
+            try:
+                df = pd.read_csv(PREDS_LOG_PATH)
+                if len(df) > 0:
+                    unresolved_mask = df["actual_servers"].isna()
+                    updated = False
+                    if unresolved_mask.any():
+                        pred_times = pd.to_datetime(df.loc[unresolved_mask, "predicted_at"], errors="coerce")
+                        elapsed = pd.Timestamp(now) - pred_times
+                        match_mask = (elapsed >= pd.Timedelta(minutes=10)) & (elapsed <= pd.Timedelta(minutes=25))
+                        if match_mask.any():
+                            df.loc[match_mask.index[match_mask], "actual_servers"] = current_actual
+                            updated = True
+
+                    if len(df) > 5000:
+                        df = df.tail(3000)
+                        updated = True
+
+                    if updated:
+                        df.to_csv(PREDS_LOG_PATH, index=False)
+            except Exception as e:
+                print(f"Error updating predictions actuals: {e}")
+
+        # 2. Append current prediction in O(1)
+        try:
+            pd.DataFrame([new_log]).to_csv(PREDS_LOG_PATH, mode='a', header=False, index=False)
+        except Exception as e:
+            print(f"Error appending prediction log: {e}")
 
 def calculate_drift() -> dict:
     """
@@ -147,7 +160,8 @@ def calculate_drift() -> dict:
         
     try:
         ref_df = pd.read_csv(REFERENCE_DATA_PATH)
-        prod_df = pd.read_csv(PREDS_LOG_PATH)
+        with _log_lock:
+            prod_df = pd.read_csv(PREDS_LOG_PATH)
     except Exception:
         return empty_result
         
@@ -228,7 +242,8 @@ def get_performance_metrics() -> dict:
     default_metrics = {"mae": 0.0, "rmse": 0.0, "r2": 0.0, "samples_evaluated": 0}
     
     try:
-        df = pd.read_csv(PREDS_LOG_PATH)
+        with _log_lock:
+            df = pd.read_csv(PREDS_LOG_PATH)
         # Filter for rows that have resolved actual target values
         resolved = df.dropna(subset=["actual_servers"])
         if len(resolved) < 10:
@@ -271,7 +286,8 @@ def trigger_retraining_pipeline(force: bool = False, authorized: bool = False) -
     # 2. Gather new training dataset
     try:
         ref_df = pd.read_csv(REFERENCE_DATA_PATH)
-        prod_df = pd.read_csv(PREDS_LOG_PATH).dropna(subset=["actual_servers"])
+        with _log_lock:
+            prod_df = pd.read_csv(PREDS_LOG_PATH).dropna(subset=["actual_servers"])
         
         # Ensure we have enough new data to train, unless forced
         if len(prod_df) < 20 and not force:
