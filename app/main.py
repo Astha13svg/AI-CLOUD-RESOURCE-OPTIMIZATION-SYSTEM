@@ -103,15 +103,33 @@ def get_db_connection():
     return None
 
 LATEST_DECISION = {"predicted_servers": 3, "recommended_servers": 3, "action": "NO_ACTION"}
+_DB_HEALTH_CACHE_SECS = 60.0
+_db_health_cache: Dict[str, Any] = {"connected": False, "last_checked": 0.0}
+
+
+def _check_db_cached(force: bool = False) -> bool:
+    """Returns cached DB connectivity status, refreshing at most once per _DB_HEALTH_CACHE_SECS."""
+    now = time.monotonic()
+    if not force and _db_health_cache["last_checked"] > 0.0 and (now - _db_health_cache["last_checked"]) < _DB_HEALTH_CACHE_SECS:
+        return bool(_db_health_cache["connected"])
+    conn = get_db_connection()
+    connected = conn is not None
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+    _db_health_cache["connected"] = connected
+    _db_health_cache["last_checked"] = now
+    return connected
+
 
 @app.on_event("startup")
 def startup_event():
     logger.info("Initializing API Gateway service...")
-    # Verify DB connectivity on startup
-    conn = get_db_connection()
-    if conn:
+    # Verify DB connectivity on startup and seed cache
+    if _check_db_cached(force=True):
         logger.info("Database connectivity successfully verified.")
-        conn.close()
     else:
         logger.warning("Database unreachable on startup. Continuing in degraded mode.")
 
@@ -126,13 +144,31 @@ def read_root():
     return HTMLResponse(content="<h1>Cloud Resource Optimization Console</h1><p>Dashboard HTML asset not found.</p>")
 
 @app.get("/health", status_code=status.HTTP_200_OK)
-def health_check():
-    """Returns application health gateway status."""
+def health_check(response: Response):
+    """Returns gateway, ML service, and cached DB health status."""
+    ml_healthy = False
+    ml_assets_loaded = False
+    try:
+        ml_res = requests.get(f"{ML_SERVICE_URL}/health", timeout=2)
+        if ml_res.status_code == 200:
+            ml_data = ml_res.json()
+            ml_healthy = ml_data.get("status") == "healthy"
+            ml_assets_loaded = bool(ml_data.get("assets_loaded", False))
+    except Exception:
+        ml_healthy = False
+
+    db_connected = _check_db_cached()
+    overall_status = "healthy" if ml_healthy else "degraded"
+    if not ml_healthy:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
     return {
-        "status": "healthy",
+        "status": overall_status,
         "app_title": settings.APP_TITLE,
         "app_version": settings.APP_VERSION,
-        "db_connected": get_db_connection() is not None
+        "ml_service_healthy": ml_healthy,
+        "ml_assets_loaded": ml_assets_loaded,
+        "db_connected": db_connected
     }
 
 @app.get("/metrics")

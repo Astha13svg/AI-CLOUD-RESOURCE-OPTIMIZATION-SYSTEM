@@ -30,7 +30,12 @@ def mock_requests_post():
             "15min": {"cpu_usage": 45.0, "memory_usage": 50.0, "network_traffic": 120.0, "active_users": 180.0, "request_rate": 200.0, "response_time": 100.0, "latency": 120.0, "error_rate": 0.0}
         }
     }
-    with patch("requests.post", return_value=mock_response) as mock:
+    mock_get_response = MagicMock()
+    mock_get_response.status_code = 200
+    mock_get_response.json.return_value = {"status": "healthy", "assets_loaded": True}
+
+    with patch("requests.post", return_value=mock_response) as mock, \
+         patch("requests.get", return_value=mock_get_response):
         yield mock
 
 @pytest.fixture(scope="module")
@@ -43,6 +48,15 @@ def test_health_endpoint(client):
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "healthy"
+    assert data["ml_service_healthy"] is True
+
+def test_health_endpoint_degraded_when_ml_down(client):
+    with patch("requests.get", side_effect=Exception("connection refused")):
+        response = client.get("/health")
+        assert response.status_code == 503
+        data = response.json()
+        assert data["status"] == "degraded"
+        assert data["ml_service_healthy"] is False
 
 def test_metrics_endpoint(client):
     response = client.get("/metrics")
