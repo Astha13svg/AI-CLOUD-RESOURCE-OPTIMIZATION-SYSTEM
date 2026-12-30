@@ -46,3 +46,22 @@ def test_shap_explanation_basic():
         # Verify it generates a non-empty human readable string
         assert len(res["shap_explanation"]) > 0
         assert "recommends 5 servers" in res["shap_explanation"]
+
+
+def test_shap_zero_contributions_not_fabricated():
+    from unittest.mock import MagicMock
+
+    mock_explainer = MagicMock()
+    mock_explainer.shap_values.return_value = np.array([[0.25, 0.0, 0.0]])
+
+    res = explain_prediction_shap(
+        explainer=mock_explainer,
+        X_scaled_record=np.array([[1.0, 0.0, 0.0]]),
+        feature_names=["cpu_usage", "memory_usage", "active_users"],
+        recommended_servers=4,
+    )
+
+    assert res["category_contributions"]["CPU utilization"] == 0.25
+    assert res["category_contributions"]["Memory utilization"] == 0.0
+    assert res["category_contributions"]["Active users"] == 0.0
+    assert res["category_contributions"]["Network traffic"] == 0.0
