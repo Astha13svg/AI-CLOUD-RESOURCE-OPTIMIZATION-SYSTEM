@@ -875,14 +875,12 @@ def get_audit_trail():
 @app.post("/emergency-stop")
 def trigger_emergency_stop():
     """Activates global emergency stop switch."""
-    global EMERGENCY_STOP
     safety_layer.EMERGENCY_STOP = True
     return {"success": True, "emergency_stop": True, "message": "Global emergency stop activated. Autonomous scaling blocked."}
 
 @app.post("/emergency-start")
 def trigger_emergency_start():
     """Deactivates global emergency stop switch."""
-    global EMERGENCY_STOP
     safety_layer.EMERGENCY_STOP = False
     return {"success": True, "emergency_stop": False, "message": "Global emergency stop deactivated. Autonomous scaling restored."}
 
@@ -892,7 +890,6 @@ class SetModeRequest(BaseModel):
 @app.post("/mode/set")
 def set_operating_mode(payload: SetModeRequest):
     """Switches operational configuration between SIMULATION, APPROVAL, and AUTONOMOUS modes."""
-    global OPERATING_MODE
     mode_upper = payload.mode.upper()
     if mode_upper not in ["SIMULATION", "APPROVAL", "AUTONOMOUS"]:
         raise HTTPException(status_code=400, detail="Invalid operating mode. Choose SIMULATION, APPROVAL, or AUTONOMOUS.")
