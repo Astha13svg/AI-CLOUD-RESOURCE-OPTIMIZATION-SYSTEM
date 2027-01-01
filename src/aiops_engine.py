@@ -4,6 +4,7 @@ import os
 import json
 import time
 import random
+import uuid
 from typing import Dict, List, Any, Tuple
 from datetime import datetime
 from src.path_utils import resolve_path
@@ -188,7 +189,7 @@ class AIOpsEngine:
         est_recovery = "5 min" if remediation == "RESTART_UNHEALTHY_POD" else "12 min"
         
         new_incident = {
-            "id": f"INC-{int(time.time())}",
+            "id": f"INC-{int(time.time())}-{uuid.uuid4().hex[:6]}",
             "timestamp": datetime.now().isoformat(),
             "incident": incident_description,
             "root_cause": root_cause,

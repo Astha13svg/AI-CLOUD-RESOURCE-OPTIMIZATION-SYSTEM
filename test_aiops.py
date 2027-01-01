@@ -53,6 +53,11 @@ def test_aiops_engine_fault_resolution():
     assert success is True
     assert engine.graph["Database"].health == "healthy"
 
+def test_aiops_incident_ids_unique_within_same_second():
+    engine = AIOpsEngine()
+    ids = [engine.inject_fault("CPU_SATURATION")["id"] for _ in range(5)]
+    assert len(set(ids)) == 5
+
 @pytest.fixture(scope="module", autouse=True)
 def mock_ml_service_aiops():
     # Mock AIOps ML Service responses for endpoints
