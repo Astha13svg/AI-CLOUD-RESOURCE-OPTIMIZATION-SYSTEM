@@ -178,6 +178,9 @@ def test_safety_orchestrator():
     assert "risk_value" in res
     assert res["decision"]["prediction"]["recommended_servers"] == 6
     assert "Scale from 4 to 6 replicas" in res["decision"]["reason"]
+    with open("artifacts/model_registry.json", "r") as f:
+        expected_version = json.load(f)["active_version"]
+    assert res["decision"]["model_version"] == expected_version
 
     # Read-only explanation mode (record_audit=False) must not mutate audit_logs or LAST_SCALING_TIMESTAMP
     import src.safety_layer as safety_layer

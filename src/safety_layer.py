@@ -9,6 +9,21 @@ from src.path_utils import resolve_path
 
 AUDIT_LOG_PATH = resolve_path("data/decision_audit_log.json")
 POLICIES_PATH = resolve_path("data/safety_policies.json")
+MODEL_REGISTRY_PATH = resolve_path("artifacts/model_registry.json")
+
+
+def _get_active_model_version() -> str:
+    """Reads active_version from artifacts/model_registry.json with a safe fallback."""
+    if os.path.exists(MODEL_REGISTRY_PATH):
+        try:
+            with open(MODEL_REGISTRY_PATH, "r") as f:
+                data = json.load(f)
+            active = data.get("active_version")
+            if isinstance(active, str) and active.strip():
+                return active.strip()
+        except Exception:
+            pass
+    return "v1"
 
 DEFAULT_POLICIES = {
     "min_replicas": 2,
@@ -258,7 +273,7 @@ class SafetyControlLayer:
             
         audit_entry = {
             "timestamp": datetime.now().isoformat(),
-            "model_version": "v1.2.0-champion",
+            "model_version": _get_active_model_version(),
             "input_summary": {
                 "current_replicas": current_replicas,
                 "predicted_traffic": predicted_traffic,
